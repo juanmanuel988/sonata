@@ -1,0 +1,330 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isCreator() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'becerrareyesjuanmanuel62@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string && dateKey.size() == 10 && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDailyUserQuotaUsage(data, dateKey, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'pacificDate',
+          'usedPoints',
+          'requestsCount',
+          'exhausted',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'pacificDate',
+          'usedPoints',
+          'requestsCount',
+          'exhausted',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId.size() <= 128
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.pacificDate is string
+        && data.pacificDate.size() == 10
+        && data.pacificDate == dateKey
+        && data.usedPoints is int
+        && data.usedPoints >= 0
+        && data.usedPoints <= 100000
+        && data.requestsCount is int
+        && data.requestsCount >= 0
+        && data.requestsCount <= 20000
+        && data.exhausted is bool
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'themeId',
+          'surfaceStyle',
+          'accentHex',
+          'radiusStyle',
+          'widgetsEnabled',
+          'widgetLayout',
+          'pendingWidgets',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'themeId',
+          'surfaceStyle',
+          'accentHex',
+          'radiusStyle',
+          'widgetsEnabled',
+          'widgetLayout',
+          'pendingWidgets',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId.size() <= 128
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.themeId in ['crimson', 'ocean', 'emerald', 'amber', 'violet', 'mono', 'custom']
+        && data.surfaceStyle in ['obsidian', 'midnight', 'slate', 'warm']
+        && data.accentHex is string
+        && data.accentHex.size() == 7
+        && data.accentHex.matches('^#[0-9A-Fa-f]{6}$')
+        && data.radiusStyle in ['sharp', 'default', 'rounded']
+        && data.widgetsEnabled is bool
+        && data.widgetLayout in ['top', 'cards']
+        && data.pendingWidgets is list
+        && data.pendingWidgets.size() <= 16
+        && (
+          data.pendingWidgets.size() == 0
+          || (
+            data.pendingWidgets[0] is string
+            && data.pendingWidgets[0].size() >= 1
+            && data.pendingWidgets[0].size() <= 40
+          )
+        )
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRegistryCounter(data) {
+      return data.keys().hasAll(['nextNumber', 'updatedAt'])
+        && data.keys().hasOnly(['nextNumber', 'updatedAt'])
+        && data.nextNumber is int
+        && data.nextNumber >= 1
+        && data.nextNumber <= 10000000
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserDirectoryEntry(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'userNumber',
+          'displayLabel',
+          'specialNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'userNumber',
+          'displayLabel',
+          'specialNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId.size() >= 1
+        && data.userId.size() <= 128
+        && data.userId == userId
+        && data.userNumber is int
+        && data.userNumber >= 0
+        && data.userNumber <= 10000000
+        && data.displayLabel is string
+        && data.displayLabel.size() >= 1
+        && data.displayLabel.size() <= 80
+        && data.specialNote is string
+        && data.specialNote.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Firestore boot connection probe (server read check)
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // Per-user daily YouTube quota usage counters (no PII, strict creator-only list)
+    match /quota_daily/{dateKey}/users/{userId} {
+      allow get: if isValidDateKey(dateKey) && isValidId(userId) && (isOwner(userId) || isCreator());
+
+      allow list: if isCreator()
+        && isValidDateKey(dateKey)
+        && resource.data.pacificDate == dateKey;
+
+      allow create: if isValidDateKey(dateKey)
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDailyUserQuotaUsage(incoming(), dateKey, userId)
+        && incoming().usedPoints <= 2500
+        && incoming().requestsCount <= 50;
+
+      allow update: if isValidDateKey(dateKey)
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidDailyUserQuotaUsage(incoming(), dateKey, userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'usedPoints',
+          'requestsCount',
+          'exhausted',
+          'updatedAt'
+        ])
+        && incoming().userId == existing().userId
+        && incoming().pacificDate == existing().pacificDate
+        && incoming().usedPoints >= existing().usedPoints
+        && incoming().usedPoints - existing().usedPoints <= 2500
+        && incoming().requestsCount >= existing().requestsCount
+        && incoming().requestsCount - existing().requestsCount <= 50;
+
+      allow delete: if false;
+    }
+
+    // Private per-user visual style and widget preferences (strict owner isolation)
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isValidId(userId) && prefId == 'app' && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && prefId == 'app'
+        && isOwner(userId)
+        && isValidUserPreferences(incoming(), userId);
+
+      allow update: if isValidId(userId)
+        && prefId == 'app'
+        && isOwner(userId)
+        && isValidUserPreferences(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'themeId',
+          'surfaceStyle',
+          'accentHex',
+          'radiusStyle',
+          'widgetsEnabled',
+          'widgetLayout',
+          'pendingWidgets',
+          'updatedAt'
+        ])
+        && incoming().userId == existing().userId;
+
+      allow delete: if isValidId(userId) && prefId == 'app' && isOwner(userId);
+    }
+
+    // Singleton atomic counter for sequential user numbering (docId == 'users')
+    match /registry_meta/{docId} {
+      allow get: if docId == 'users' && isVerifiedUser();
+      allow list: if false;
+
+      allow create: if docId == 'users'
+        && isVerifiedUser()
+        && isValidRegistryCounter(incoming())
+        && (
+          (isCreator() && incoming().nextNumber == 1)
+          || (
+            !isCreator()
+            && incoming().nextNumber == 2
+            && !exists(/databases/$(database)/documents/user_directory/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/user_directory/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/user_directory/$(request.auth.uid)).data.userNumber == 1
+          )
+        );
+
+      allow update: if docId == 'users'
+        && isVerifiedUser()
+        && !isCreator()
+        && isValidRegistryCounter(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nextNumber', 'updatedAt'])
+        && incoming().nextNumber == existing().nextNumber + 1
+        && !exists(/databases/$(database)/documents/user_directory/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/user_directory/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/user_directory/$(request.auth.uid)).data.userNumber == existing().nextNumber;
+
+      allow delete: if false;
+    }
+
+    // Sequential user directory (#0 creator, #1, #2...) + creator-editable unique special notes
+    match /user_directory/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isCreator());
+      allow list: if isCreator() && resource.data.userNumber >= 0;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserDirectoryEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && (
+          (isCreator() && incoming().userNumber == 0)
+          || (
+            !isCreator()
+            && incoming().specialNote == ''
+            && (
+              (
+                !exists(/databases/$(database)/documents/registry_meta/users)
+                && incoming().userNumber == 1
+                && existsAfter(/databases/$(database)/documents/registry_meta/users)
+                && getAfter(/databases/$(database)/documents/registry_meta/users).data.nextNumber == 2
+              )
+              || (
+                exists(/databases/$(database)/documents/registry_meta/users)
+                && incoming().userNumber == get(/databases/$(database)/documents/registry_meta/users).data.nextNumber
+                && existsAfter(/databases/$(database)/documents/registry_meta/users)
+                && getAfter(/databases/$(database)/documents/registry_meta/users).data.nextNumber == incoming().userNumber + 1
+              )
+            )
+          )
+        );
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserDirectoryEntry(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().userNumber == existing().userNumber
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isCreator()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['specialNote', 'updatedAt'])
+          )
+          || (
+            isCreator()
+            && isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayLabel', 'specialNote', 'updatedAt'])
+          )
+          || (
+            isOwner(userId)
+            && incoming().specialNote == existing().specialNote
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayLabel', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}
