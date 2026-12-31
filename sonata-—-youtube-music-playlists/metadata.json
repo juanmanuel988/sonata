@@ -1,0 +1,6 @@
+{
+  "name": "Sonata — YouTube Music Playlists",
+  "description": "Conecta tu cuenta de Google para escuchar música de tus listas de YouTube Music, crear nuevas playlists y ordenar canciones fácilmente.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

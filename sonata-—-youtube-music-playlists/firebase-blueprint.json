@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "DailyUserQuotaUsage": {
+      "title": "DailyUserQuotaUsage",
+      "description": "Tracks daily YouTube Data API v3 quota points consumed by a single authenticated user on a Pacific Time calendar date.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user who executed the YouTube API requests."
+        },
+        "pacificDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Pacific Time date key (YYYY-MM-DD) matching YouTube quota reset windows."
+        },
+        "usedPoints": {
+          "type": "integer",
+          "description": "Cumulative YouTube Data API v3 quota points spent by this user on pacificDate."
+        },
+        "requestsCount": {
+          "type": "integer",
+          "description": "Total number of YouTube Data API v3 HTTP requests executed by this user on pacificDate."
+        },
+        "exhausted": {
+          "type": "boolean",
+          "description": "Whether YouTube returned a quotaExceeded error during this user's session."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest quota usage increment."
+        }
+      },
+      "required": [
+        "userId",
+        "pacificDate",
+        "usedPoints",
+        "requestsCount",
+        "exhausted",
+        "updatedAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Private per-user visual theme, accent color, surface style, and upcoming widget slot configuration.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning these visual and widget preferences."
+        },
+        "themeId": {
+          "type": "string",
+          "enum": ["crimson", "ocean", "emerald", "amber", "violet", "mono", "custom"],
+          "description": "Selected visual preset or custom theme identifier."
+        },
+        "surfaceStyle": {
+          "type": "string",
+          "enum": ["obsidian", "midnight", "slate", "warm"],
+          "description": "Background and card surface tone."
+        },
+        "accentHex": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "description": "User-chosen hex accent color."
+        },
+        "radiusStyle": {
+          "type": "string",
+          "enum": ["sharp", "default", "rounded"],
+          "description": "Corner roundness preference."
+        },
+        "widgetsEnabled": {
+          "type": "boolean",
+          "description": "Whether the reserved upcoming widgets area is shown to this user."
+        },
+        "widgetLayout": {
+          "type": "string",
+          "enum": ["top", "cards"],
+          "description": "Preferred placement for upcoming widgets."
+        },
+        "pendingWidgets": {
+          "type": "array",
+          "description": "Bounded list (max 10) of upcoming widget slot identifiers selected by this user."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest preference update."
+        }
+      },
+      "required": [
+        "userId",
+        "themeId",
+        "surfaceStyle",
+        "accentHex",
+        "radiusStyle",
+        "widgetsEnabled",
+        "widgetLayout",
+        "pendingWidgets",
+        "updatedAt"
+      ]
+    },
+    "UserRegistryCounter": {
+      "title": "UserRegistryCounter",
+      "description": "Atomic sequential counter holding the next user number to assign to new authenticated Sonata users (creator is always #0).",
+      "type": "object",
+      "properties": {
+        "nextNumber": {
+          "type": "integer",
+          "description": "Next sequential user number (>= 1) to assign on first verified user registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest counter increment."
+        }
+      },
+      "required": [
+        "nextNumber",
+        "updatedAt"
+      ]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Sequential user number (#0 for creator, #1, #2... for registered users) and the unique special note assigned by the creator.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID for this user registry entry."
+        },
+        "userNumber": {
+          "type": "integer",
+          "description": "Immutable sequential user number (0 for creator, >= 1 for other verified users)."
+        },
+        "displayLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name or alias shown in the directory."
+        },
+        "specialNote": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Unique special note for this user, editable strictly by the creator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp of registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest note or label update."
+        }
+      },
+      "required": [
+        "userId",
+        "userNumber",
+        "displayLabel",
+        "specialNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/quota_daily/{dateKey}/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/DailyUserQuotaUsage"
+      },
+      "description": "Per-user daily YouTube API quota usage counters partitioned by Pacific Time date. Each signed-in user can only write their own counter; only the creator can list and aggregate all users' usage."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferences"
+      },
+      "description": "Private per-user theme and widget preferences document (prefId='app'). Strictly isolated so each user's visual settings affect only that user."
+    },
+    "/registry_meta/{docId}": {
+      "schema": {
+        "$ref": "#/entities/UserRegistryCounter"
+      },
+      "description": "Singleton counter document (docId='users') used inside Firestore transactions to assign unique sequential user numbers."
+    },
+    "/user_directory/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserDirectoryEntry"
+      },
+      "description": "Registry of numbered users (#0 creator, #1, #2...) and their unique special notes. Users can read only their own entry; only the creator can list all entries and edit any user's special note."
+    }
+  }
+}
